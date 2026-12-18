@@ -30,10 +30,10 @@ object Formatting {
             }
         }
         return when {
-            safe >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB/s", safe / (1024.0 * 1024.0 * 1024.0))
-            safe >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB/s", safe / (1024.0 * 1024.0))
-            safe >= 1024L -> String.format(Locale.US, "%.1f KB/s", safe / 1024.0)
-            else -> "$safe B/s"
+            safe >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GBps", safe / (1024.0 * 1024.0 * 1024.0))
+            safe >= 1024L * 1024L -> String.format(Locale.US, "%.2f MBps", safe / (1024.0 * 1024.0))
+            safe >= 1024L -> String.format(Locale.US, "%.1f KBps", safe / 1024.0)
+            else -> "$safe Bps"
         }
     }
 
@@ -47,8 +47,8 @@ object Formatting {
             }
         } else {
             when {
-                safe >= 1024L * 1024L -> String.format(Locale.US, "%.1f", safe / (1024.0 * 1024.0)) to "MB/s"
-                else -> String.format(Locale.US, "%.0f", safe / 1024.0) to "KB/s"
+                safe >= 1024L * 1024L -> String.format(Locale.US, "%.1f", safe / (1024.0 * 1024.0)) to "MBps"
+                else -> String.format(Locale.US, "%.0f", safe / 1024.0) to "KBps"
             }
         }
     }

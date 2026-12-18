@@ -124,8 +124,8 @@ fun SetupScreen(
                 onCheckedChange = { v -> onUpdateNotif { it.copy(liveSpeedEnabled = v) } }
             )
             SettingSwitchRow(
-                title = "Speed in bits (kb/s, Mb/s)",
-                subtitle = "Off shows bytes per second (KB/s, MB/s)",
+                title = "Speed in bits (kbps, Mbps)",
+                subtitle = "Off shows bytes per second (KBps, MBps)",
                 checked = notifConfig.speedInBits,
                 onCheckedChange = { v -> onUpdateNotif { it.copy(speedInBits = v) } }
             )

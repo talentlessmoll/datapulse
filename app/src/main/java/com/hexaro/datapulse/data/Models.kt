@@ -58,7 +58,7 @@ data class NotificationConfig(
     val refreshSeconds: Int = 60,
     val iconStyle: NotificationIconStyle = NotificationIconStyle.SPEED,
     val layoutStyle: NotificationLayoutStyle = NotificationLayoutStyle.DETAILED,
-    val speedInBits: Boolean = true
+    val speedInBits: Boolean = false
 )
 
 @Serializable
