@@ -42,8 +42,8 @@ object Formatting {
         return if (inBits) {
             val bits = safe * 8.0
             when {
-                bits >= 1_000_000.0 -> String.format(Locale.US, "%.1f", bits / 1_000_000.0) to "Mb/s"
-                else -> String.format(Locale.US, "%.0f", bits / 1_000.0) to "kb/s"
+                bits >= 1_000_000.0 -> String.format(Locale.US, "%.1f", bits / 1_000_000.0) to "Mbps"
+                else -> String.format(Locale.US, "%.0f", bits / 1_000.0) to "kbps"
             }
         } else {
             when {

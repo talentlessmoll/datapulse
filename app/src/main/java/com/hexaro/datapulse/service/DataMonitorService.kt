@@ -261,15 +261,15 @@ class DataMonitorService : Service() {
             else -> {}
         }
 
-        val smallIconBitmap = when (config.iconStyle) {
-            NotificationIconStyle.SPEED -> {
-                if (showSpeed) {
-                    val (value, unit) = Formatting.formatCompactSpeedValue(rxPerSec + txPerSec, config.speedInBits)
-                    renderTwoLineBitmap(value, unit)
-                } else null
+        val smallIconBitmap = if (showSpeed) {
+            val (value, unit) = Formatting.formatCompactSpeedValue(rxPerSec + txPerSec, config.speedInBits)
+            renderTwoLineBitmap(value, unit)
+        } else {
+            when (config.iconStyle) {
+                NotificationIconStyle.SPEED -> null
+                NotificationIconStyle.DATA -> renderDataBarsBitmap(mobileBytes, wifiBytes)
+                NotificationIconStyle.PULSE -> renderRingBitmap(if (planConfig.enabled) usedPct else 60)
             }
-            NotificationIconStyle.DATA -> renderDataBarsBitmap(mobileBytes, wifiBytes)
-            NotificationIconStyle.PULSE -> renderRingBitmap(if (planConfig.enabled) usedPct else 60)
         }
 
         if (smallIconBitmap != null) {
