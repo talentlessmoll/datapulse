@@ -52,13 +52,13 @@ data class NotificationConfig(
     val showMobile: Boolean = true,
     val showWifi: Boolean = true,
     val alwaysShowTotal: Boolean = true,
-    val autoHideSpeedWhenDisconnected: Boolean = true,
+    val autoHideSpeedWhenDisconnected: Boolean = false,
     val combineNotifications: Boolean = true,
     val showOnLockScreen: Boolean = false,
     val refreshSeconds: Int = 60,
     val iconStyle: NotificationIconStyle = NotificationIconStyle.SPEED,
     val layoutStyle: NotificationLayoutStyle = NotificationLayoutStyle.DETAILED,
-    val speedInBits: Boolean = true
+    val speedInBits: Boolean = false
 )
 
 @Serializable

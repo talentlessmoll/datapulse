@@ -43,14 +43,12 @@ object Formatting {
             val bits = safe * 8.0
             when {
                 bits >= 1_000_000.0 -> String.format(Locale.US, "%.1f", bits / 1_000_000.0) to "Mb/s"
-                bits >= 1_000.0 -> String.format(Locale.US, "%.0f", bits / 1_000.0) to "kb/s"
-                else -> String.format(Locale.US, "%.0f", bits) to "b/s"
+                else -> String.format(Locale.US, "%.0f", bits / 1_000.0) to "kb/s"
             }
         } else {
             when {
                 safe >= 1024L * 1024L -> String.format(Locale.US, "%.1f", safe / (1024.0 * 1024.0)) to "MB/s"
-                safe >= 1024L -> String.format(Locale.US, "%.0f", safe / 1024.0) to "KB/s"
-                else -> "$safe" to "B/s"
+                else -> String.format(Locale.US, "%.0f", safe / 1024.0) to "KB/s"
             }
         }
     }

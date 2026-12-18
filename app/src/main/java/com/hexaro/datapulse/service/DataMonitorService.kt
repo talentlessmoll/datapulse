@@ -312,19 +312,19 @@ class DataMonitorService : Service() {
     }
 
     private fun renderTwoLineBitmap(top: String, bottom: String): Bitmap {
-        val size = 64
+        val size = 96
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            textSize = if (top.length >= 4) 22f else 26f
+            textSize = if (top.length >= 4) 36f else 44f
         }
-        canvas.drawText(top, size / 2f, 30f, paint)
-        paint.textSize = 16f
-        paint.typeface = Typeface.DEFAULT
-        canvas.drawText(bottom, size / 2f, 52f, paint)
+        canvas.drawText(top, size / 2f, 44f, paint)
+        paint.textSize = 24f
+        paint.typeface = Typeface.DEFAULT_BOLD
+        canvas.drawText(bottom, size / 2f, 78f, paint)
         return bmp
     }
 

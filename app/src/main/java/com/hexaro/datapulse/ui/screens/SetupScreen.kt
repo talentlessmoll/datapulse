@@ -124,6 +124,12 @@ fun SetupScreen(
                 onCheckedChange = { v -> onUpdateNotif { it.copy(liveSpeedEnabled = v) } }
             )
             SettingSwitchRow(
+                title = "Speed in bits (kb/s, Mb/s)",
+                subtitle = "Off shows bytes per second (KB/s, MB/s)",
+                checked = notifConfig.speedInBits,
+                onCheckedChange = { v -> onUpdateNotif { it.copy(speedInBits = v) } }
+            )
+            SettingSwitchRow(
                 title = "Show mobile-data usage",
                 subtitle = "Include today's cellular usage in notification",
                 checked = notifConfig.showMobile,
