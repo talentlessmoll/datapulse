@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">DataPulse</string>
+    <string name="qs_tile_label">Net Speed</string>
+    <string name="widget_name">DataPulse Usage</string>
+</resources>
