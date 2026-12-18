@@ -304,10 +304,11 @@ private fun SpeedTestTab(
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ResultMetricCard(Modifier.weight(1f), "Ping", state.pingMs?.let { "$it ms" } ?: "--")
-            ResultMetricCard(Modifier.weight(1f), "Download", if (state.downloadMbps > 0) "%.2f Mbps".format(state.downloadMbps) else "--")
-            ResultMetricCard(Modifier.weight(1f), "Upload", if (state.uploadMbps > 0) "%.2f Mbps".format(state.uploadMbps) else "--")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultMetricCard(Modifier.weight(0.8f), "Ping", state.pingMs?.let { "$it ms" } ?: "--")
+            ResultMetricCard(Modifier.weight(0.8f), "Jitter", state.jitterMs?.let { "$it ms" } ?: "--")
+            ResultMetricCard(Modifier.weight(1.2f), "Download", if (state.downloadMbps > 0) "%.2f Mbps".format(state.downloadMbps) else "--", state.downloadHistory, PulseBlue)
+            ResultMetricCard(Modifier.weight(1.2f), "Upload", if (state.uploadMbps > 0) "%.2f Mbps".format(state.uploadMbps) else "--", state.uploadHistory, PulseGreen)
         }
 
         state.errorMessage?.let {
@@ -317,16 +318,36 @@ private fun SpeedTestTab(
 }
 
 @Composable
-private fun ResultMetricCard(modifier: Modifier, label: String, value: String) {
+private fun ResultMetricCard(
+    modifier: Modifier,
+    label: String,
+    value: String,
+    history: List<Double> = emptyList(),
+    sparkColor: Color = PulseGreen
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = PulseCard),
         shape = RoundedCornerShape(12.dp),
         modifier = modifier.border(1.dp, PulseBorder, RoundedCornerShape(12.dp))
     ) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, color = PulseMuted, fontSize = 11.sp)
             Spacer(Modifier.height(4.dp))
-            Text(value, color = PulseText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(value, color = PulseText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            if (history.size >= 2) {
+                Spacer(Modifier.height(6.dp))
+                val maxV = history.maxOrNull()?.coerceAtLeast(0.1) ?: 1.0
+                Canvas(modifier = Modifier.fillMaxWidth().height(24.dp)) {
+                    val path = Path()
+                    val step = size.width / (history.size - 1).coerceAtLeast(1)
+                    history.forEachIndexed { i, v ->
+                        val x = i * step
+                        val y = size.height - ((v / maxV).toFloat() * (size.height - 2f))
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, color = sparkColor, style = Stroke(width = 3f))
+                }
+            }
         }
     }
 }

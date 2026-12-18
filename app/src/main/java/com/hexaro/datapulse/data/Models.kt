@@ -111,6 +111,18 @@ data class DailyUsagePoint(
     val wifiBytes: Long
 )
 
+data class PeriodDeviceUsage(
+    val label: String,
+    val shortLabel: String,
+    val mobileRxBytes: Long,
+    val mobileTxBytes: Long,
+    val wifiRxBytes: Long,
+    val wifiTxBytes: Long
+) {
+    val mobileTotalBytes: Long get() = mobileRxBytes + mobileTxBytes
+    val wifiTotalBytes: Long get() = wifiRxBytes + wifiTxBytes
+}
+
 data class NetworkOverview(
     val mobileRxBytes: Long = 0L,
     val mobileTxBytes: Long = 0L,
@@ -150,8 +162,11 @@ enum class SpeedTestPhase {
 data class SpeedTestState(
     val phase: SpeedTestPhase = SpeedTestPhase.IDLE,
     val pingMs: Long? = null,
+    val jitterMs: Long? = null,
     val downloadMbps: Double = 0.0,
     val uploadMbps: Double = 0.0,
+    val downloadHistory: List<Double> = emptyList(),
+    val uploadHistory: List<Double> = emptyList(),
     val progress: Float = 0f,
     val errorMessage: String? = null
 )

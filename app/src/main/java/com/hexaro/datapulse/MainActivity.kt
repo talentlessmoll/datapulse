@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
 
                 val hasUsageAccess by vm.hasUsageAccess.collectAsStateWithLifecycle()
                 val overview by vm.overview.collectAsStateWithLifecycle()
+                val deviceMonthly by vm.deviceMonthly.collectAsStateWithLifecycle()
+                val deviceWeekly by vm.deviceWeekly.collectAsStateWithLifecycle()
                 val timeframe by vm.selectedTimeframe.collectAsStateWithLifecycle()
                 val appUsage by vm.appUsage.collectAsStateWithLifecycle()
                 val isLoadingUsage by vm.isLoadingUsage.collectAsStateWithLifecycle()
@@ -129,6 +131,8 @@ class MainActivity : ComponentActivity() {
                             0 -> HomeScreen(
                                 hasUsageAccess = hasUsageAccess,
                                 overview = overview,
+                                deviceMonthly = deviceMonthly,
+                                deviceWeekly = deviceWeekly,
                                 planConfig = planConfig,
                                 onRefresh = { vm.refreshAll() },
                                 onOpenSetup = { currentTab = 3 }

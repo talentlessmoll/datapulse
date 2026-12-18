@@ -3,6 +3,9 @@ package com.hexaro.datapulse.ui.screens
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,13 +24,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
@@ -35,13 +41,18 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +75,7 @@ fun AppUsageScreen(
     items: List<AppUsageItem>,
     isLoading: Boolean
 ) {
+    var filtersVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var filterMobile by remember { mutableStateOf(true) }
     var filterWifi by remember { mutableStateOf(true) }
@@ -71,6 +83,31 @@ fun AppUsageScreen(
     var filterUpload by remember { mutableStateOf(true) }
     var filterRoaming by remember { mutableStateOf(true) }
     var filterExRoaming by remember { mutableStateOf(true) }
+
+    val listState = rememberLazyListState()
+    var overscrollPull by remember { mutableFloatStateOf(0f) }
+
+    val nestedScrollConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                if (atTop && available.y > 0f) {
+                    overscrollPull += available.y
+                    if (overscrollPull > 65f) {
+                        filtersVisible = true
+                        overscrollPull = 0f
+                    }
+                } else {
+                    overscrollPull = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     val filtered = remember(
         items,
@@ -103,9 +140,12 @@ fun AppUsageScreen(
     }
 
     val grandTotal = remember(filtered) { filtered.sumOf { it.second + it.third } }
-    val maxTotal = remember(filtered) { filtered.maxOfOrNull { it.second + it.third } ?: 1L }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(nestedScrollConnection)
+    ) {
         ScrollableTabRow(
             selectedTabIndex = Timeframe.entries.indexOf(selectedTimeframe),
             edgePadding = 12.dp
@@ -119,26 +159,40 @@ fun AppUsageScreen(
             }
         }
 
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Filter on app names") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                FilterChip(selected = filterMobile, onClick = { filterMobile = !filterMobile }, label = { Text("Mobile") })
-                FilterChip(selected = filterWifi, onClick = { filterWifi = !filterWifi }, label = { Text("Wi-Fi") })
-                FilterChip(selected = filterDownload, onClick = { filterDownload = !filterDownload }, label = { Text("Download") })
-                FilterChip(selected = filterUpload, onClick = { filterUpload = !filterUpload }, label = { Text("Upload") })
-                FilterChip(selected = filterRoaming, onClick = { filterRoaming = !filterRoaming }, label = { Text("Roaming") })
-                FilterChip(selected = filterExRoaming, onClick = { filterExRoaming = !filterExRoaming }, label = { Text("Ex. roaming") })
+        AnimatedVisibility(
+            visible = filtersVisible,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Filter on app names") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            searchQuery = ""
+                            filtersVisible = false
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Hide filters")
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    FilterChip(selected = filterMobile, onClick = { filterMobile = !filterMobile }, label = { Text("Mobile") })
+                    FilterChip(selected = filterWifi, onClick = { filterWifi = !filterWifi }, label = { Text("Wi-Fi") })
+                    FilterChip(selected = filterDownload, onClick = { filterDownload = !filterDownload }, label = { Text("Download") })
+                    FilterChip(selected = filterUpload, onClick = { filterUpload = !filterUpload }, label = { Text("Upload") })
+                    FilterChip(selected = filterRoaming, onClick = { filterRoaming = !filterRoaming }, label = { Text("Roaming") })
+                    FilterChip(selected = filterExRoaming, onClick = { filterExRoaming = !filterExRoaming }, label = { Text("Ex. roaming") })
+                }
             }
         }
 
@@ -147,15 +201,17 @@ fun AppUsageScreen(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item { Spacer(Modifier.height(2.dp)) }
             items(filtered, key = { it.first.packageName }) { (item, rx, tx) ->
                 val total = rx + tx
-                val barFraction = (total.toFloat() / maxTotal.toFloat()).coerceIn(0.02f, 1f)
-                val rxFraction = if (total > 0L) (rx.toFloat() / total.toFloat()) else 1f
+                val rxFraction = if (total > 0L) (rx.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
+                val txFraction = (1f - rxFraction).coerceAtLeast(0f)
 
                 Row(
                     modifier = Modifier
@@ -194,35 +250,28 @@ fun AppUsageScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(7.dp)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(PulseBorder)
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth(barFraction)
-                                        .fillMaxHeight()
-                                ) {
-                                    if (rxFraction > 0f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(rxFraction.coerceAtLeast(0.001f))
-                                                .fillMaxHeight()
-                                                .background(PulseBlue)
-                                        )
-                                    }
-                                    val txFraction = (1f - rxFraction).coerceAtLeast(0f)
-                                    if (txFraction > 0.001f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(txFraction)
-                                                .fillMaxHeight()
-                                                .background(PulseGreen)
-                                        )
-                                    }
+                                if (rxFraction > 0.001f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(rxFraction)
+                                            .fillMaxHeight()
+                                            .background(PulseBlue)
+                                    )
+                                }
+                                if (txFraction > 0.001f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(txFraction)
+                                            .fillMaxHeight()
+                                            .background(PulseGreen)
+                                    )
                                 }
                             }
                             Spacer(Modifier.width(8.dp))

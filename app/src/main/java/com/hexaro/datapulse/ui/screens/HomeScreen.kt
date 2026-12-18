@@ -28,12 +28,19 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,12 +50,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hexaro.datapulse.data.DailyUsagePoint
 import com.hexaro.datapulse.data.DataPlanConfig
 import com.hexaro.datapulse.data.Formatting
 import com.hexaro.datapulse.data.NetworkOverview
+import com.hexaro.datapulse.data.PeriodDeviceUsage
 import com.hexaro.datapulse.data.PlanPeriod
 import com.hexaro.datapulse.ui.theme.PulseBlue
 import com.hexaro.datapulse.ui.theme.PulseBorder
@@ -62,6 +71,32 @@ import java.util.Calendar
 
 @Composable
 fun HomeScreen(
+    hasUsageAccess: Boolean,
+    overview: NetworkOverview,
+    deviceMonthly: List<PeriodDeviceUsage>,
+    deviceWeekly: List<PeriodDeviceUsage>,
+    planConfig: DataPlanConfig,
+    onRefresh: () -> Unit,
+    onOpenSetup: () -> Unit
+) {
+    var homeTab by remember { mutableIntStateOf(0) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = homeTab) {
+            Tab(selected = homeTab == 0, onClick = { homeTab = 0 }, text = { Text("Overview") })
+            Tab(selected = homeTab == 1, onClick = { homeTab = 1 }, text = { Text("Device Usage") })
+        }
+
+        if (homeTab == 0) {
+            OverviewSubTab(hasUsageAccess, overview, planConfig, onRefresh, onOpenSetup)
+        } else {
+            DeviceUsageSubTab(deviceMonthly, deviceWeekly)
+        }
+    }
+}
+
+@Composable
+private fun OverviewSubTab(
     hasUsageAccess: Boolean,
     overview: NetworkOverview,
     planConfig: DataPlanConfig,
@@ -182,6 +217,161 @@ fun HomeScreen(
                 WeeklyBarChart(points = overview.weeklyHistory)
             }
         }
+    }
+}
+
+@Composable
+private fun DeviceUsageSubTab(
+    monthly: List<PeriodDeviceUsage>,
+    weekly: List<PeriodDeviceUsage>
+) {
+    var periodTab by remember { mutableIntStateOf(0) }
+    val list = if (periodTab == 0) monthly else weekly
+    val chartItems = remember(list) { list.take(5).reversed() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        TabRow(selectedTabIndex = periodTab) {
+            Tab(selected = periodTab == 0, onClick = { periodTab = 0 }, text = { Text("Monthly") })
+            Tab(selected = periodTab == 1, onClick = { periodTab = 1 }, text = { Text("Weekly") })
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = PulseCard),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, PulseBorder, RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (periodTab == 0) "Monthly totals" else "Weekly totals",
+                        fontWeight = FontWeight.Bold,
+                        color = PulseText,
+                        fontSize = 14.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LegendDot(color = PulseBlue, label = "Mobile")
+                        LegendDot(color = PulsePurple, label = "Wi-Fi")
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                if (chartItems.isEmpty()) {
+                    Text("No device usage history available.", color = PulseMuted, fontSize = 13.sp)
+                } else {
+                    val maxVal = chartItems.maxOf { maxOf(it.mobileTotalBytes, it.wifiTotalBytes) }.coerceAtLeast(1L)
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                    ) {
+                        val groupW = size.width / chartItems.size
+                        val barW = (groupW * 0.28f).coerceAtLeast(10f)
+                        val gap = 4f
+                        val h = size.height
+                        for (i in 0..4) {
+                            val y = h * (i / 4f)
+                            drawLine(Color(0xFF283040), Offset(0f, y), Offset(size.width, y), 1f)
+                        }
+                        chartItems.forEachIndexed { idx, p ->
+                            val cx = groupW * idx + groupW / 2f
+                            val mH = ((p.mobileTotalBytes.toFloat() / maxVal.toFloat()) * (h - 8f)).coerceAtLeast(if (p.mobileTotalBytes > 0) 6f else 0f)
+                            val wH = ((p.wifiTotalBytes.toFloat() / maxVal.toFloat()) * (h - 8f)).coerceAtLeast(if (p.wifiTotalBytes > 0) 6f else 0f)
+                            if (mH > 0f) {
+                                drawRoundRect(
+                                    color = PulseBlue,
+                                    topLeft = Offset(cx - barW - gap / 2f, h - mH),
+                                    size = Size(barW, mH),
+                                    cornerRadius = CornerRadius(6f, 6f)
+                                )
+                            }
+                            if (wH > 0f) {
+                                drawRoundRect(
+                                    color = PulsePurple,
+                                    topLeft = Offset(cx + gap / 2f, h - wH),
+                                    size = Size(barW, wH),
+                                    cornerRadius = CornerRadius(6f, 6f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                        chartItems.forEach { p ->
+                            Text(p.shortLabel, color = PulseMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Breakdown table (Download | Upload | Total)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Spacer(Modifier.weight(1.1f))
+            Text("Download", color = PulseMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+            Text("Upload", color = PulseMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+            Text("Total", color = PulseMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+
+        list.forEach { item ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = PulseCard),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, PulseBorder, RoundedCornerShape(12.dp))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(item.label, color = PulseText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    HorizontalDivider(color = PulseBorder)
+                    DeviceUsageRow(
+                        label = "Mobile",
+                        labelColor = PulseBlue,
+                        rx = item.mobileRxBytes,
+                        tx = item.mobileTxBytes,
+                        total = item.mobileTotalBytes
+                    )
+                    DeviceUsageRow(
+                        label = "Wi-Fi",
+                        labelColor = PulsePurple,
+                        rx = item.wifiRxBytes,
+                        tx = item.wifiTxBytes,
+                        total = item.wifiTotalBytes
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceUsageRow(
+    label: String,
+    labelColor: Color,
+    rx: Long,
+    tx: Long,
+    total: Long
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = labelColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1.1f))
+        Text(Formatting.formatBytes(rx), color = PulseText, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Text(Formatting.formatBytes(tx), color = PulseText, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Text(Formatting.formatBytes(total), color = PulseText, fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 
@@ -330,7 +520,6 @@ private fun WeeklyBarChart(points: List<DailyUsagePoint>) {
             val gap = 4f
             val chartHeight = size.height
 
-            // Grid lines
             for (i in 0..3) {
                 val y = chartHeight * (i / 3f)
                 drawLine(

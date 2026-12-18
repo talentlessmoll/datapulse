@@ -10,6 +10,7 @@ import com.hexaro.datapulse.data.DiagnosticEntry
 import com.hexaro.datapulse.data.NetworkOverview
 import com.hexaro.datapulse.data.NetworkStatsRepository
 import com.hexaro.datapulse.data.NotificationConfig
+import com.hexaro.datapulse.data.PeriodDeviceUsage
 import com.hexaro.datapulse.data.SpeedTestEngine
 import com.hexaro.datapulse.data.SpeedTestServer
 import com.hexaro.datapulse.data.SpeedTestState
@@ -35,6 +36,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _overview = MutableStateFlow(NetworkOverview())
     val overview: StateFlow<NetworkOverview> = _overview.asStateFlow()
+
+    private val _deviceMonthly = MutableStateFlow<List<PeriodDeviceUsage>>(emptyList())
+    val deviceMonthly: StateFlow<List<PeriodDeviceUsage>> = _deviceMonthly.asStateFlow()
+
+    private val _deviceWeekly = MutableStateFlow<List<PeriodDeviceUsage>>(emptyList())
+    val deviceWeekly: StateFlow<List<PeriodDeviceUsage>> = _deviceWeekly.asStateFlow()
 
     private val _selectedTimeframe = MutableStateFlow(Timeframe.TODAY)
     val selectedTimeframe: StateFlow<Timeframe> = _selectedTimeframe.asStateFlow()
@@ -78,6 +85,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _hasUsageAccess.value = repo.hasUsageAccess()
         viewModelScope.launch {
             _overview.value = repo.loadOverview(_planConfig.value)
+            _deviceMonthly.value = repo.loadDeviceMonthlyUsage()
+            _deviceWeekly.value = repo.loadDeviceWeeklyUsage()
         }
         loadAppUsage(_selectedTimeframe.value)
     }

@@ -108,15 +108,44 @@ class DataMonitorService : Service() {
                 }
 
                 val connected = repo.isNetworkConnected()
-                val notification = buildStickyNotification(
-                    mobileBytes = cachedMobile,
-                    wifiBytes = cachedWifi,
-                    rxPerSec = rxPerSec,
-                    txPerSec = txPerSec,
-                    config = notifConfig,
-                    isConnected = connected
-                )
-                nm.notify(NOTIF_ID, notification)
+                val showSpeed = notifConfig.liveSpeedEnabled &&
+                    (!notifConfig.autoHideSpeedWhenDisconnected || connected)
+
+                if (notifConfig.combineNotifications) {
+                    nm.cancel(SPEED_NOTIF_ID)
+                    val notification = buildStickyNotification(
+                        mobileBytes = cachedMobile,
+                        wifiBytes = cachedWifi,
+                        rxPerSec = rxPerSec,
+                        txPerSec = txPerSec,
+                        config = notifConfig,
+                        showSpeed = showSpeed
+                    )
+                    nm.notify(NOTIF_ID, notification)
+                } else {
+                    if (notifConfig.stickyEnabled) {
+                        val dataOnly = buildStickyNotification(
+                            mobileBytes = cachedMobile,
+                            wifiBytes = cachedWifi,
+                            rxPerSec = 0L,
+                            txPerSec = 0L,
+                            config = notifConfig.copy(iconStyle = NotificationIconStyle.DATA),
+                            showSpeed = false
+                        )
+                        nm.notify(NOTIF_ID, dataOnly)
+                    }
+                    if (showSpeed) {
+                        val speedOnly = buildSpeedOnlyNotification(rxPerSec, txPerSec, notifConfig)
+                        if (notifConfig.stickyEnabled) {
+                            nm.notify(SPEED_NOTIF_ID, speedOnly)
+                        } else {
+                            nm.cancel(SPEED_NOTIF_ID)
+                            nm.notify(NOTIF_ID, speedOnly)
+                        }
+                    } else {
+                        nm.cancel(SPEED_NOTIF_ID)
+                    }
+                }
 
                 val delayMs = if (notifConfig.liveSpeedEnabled) 1000L else usageIntervalMs
                 delay(delayMs)
@@ -151,7 +180,7 @@ class DataMonitorService : Service() {
         rxPerSec: Long,
         txPerSec: Long,
         config: NotificationConfig,
-        isConnected: Boolean
+        showSpeed: Boolean
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
@@ -161,23 +190,24 @@ class DataMonitorService : Service() {
         )
 
         val parts = mutableListOf<String>()
-        if (config.showMobile || config.alwaysShowTotal) {
-            parts.add("Mobile: ${Formatting.formatBytes(mobileBytes)}")
+        if (config.stickyEnabled) {
+            if (config.showMobile || config.alwaysShowTotal) {
+                parts.add("Mobile: ${Formatting.formatBytes(mobileBytes)}")
+            }
+            if (config.showWifi || config.alwaysShowTotal) {
+                parts.add("Wi-Fi: ${Formatting.formatBytes(wifiBytes)}")
+            }
         }
-        if (config.showWifi || config.alwaysShowTotal) {
-            parts.add("Wi-Fi: ${Formatting.formatBytes(wifiBytes)}")
-        }
-        val showSpeed = config.liveSpeedEnabled && (!config.autoHideSpeedWhenDisconnected || isConnected)
         if (showSpeed) {
             val down = Formatting.formatSpeed(rxPerSec, config.speedInBits)
             val up = Formatting.formatSpeed(txPerSec, config.speedInBits)
             parts.add("↓ $down  ↑ $up")
         }
 
-        val title = if (config.alwaysShowTotal) {
-            "Data today: ${Formatting.formatBytes(mobileBytes + wifiBytes)}"
-        } else {
-            "DataPulse Monitor"
+        val title = when {
+            !config.stickyEnabled && showSpeed -> "Network speed"
+            config.alwaysShowTotal -> "Data today: ${Formatting.formatBytes(mobileBytes + wifiBytes)}"
+            else -> "DataPulse Monitor"
         }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_MONITOR)
@@ -201,6 +231,36 @@ class DataMonitorService : Service() {
         }
 
         return builder.build()
+    }
+
+    private fun buildSpeedOnlyNotification(
+        rxPerSec: Long,
+        txPerSec: Long,
+        config: NotificationConfig
+    ): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val down = Formatting.formatSpeed(rxPerSec, config.speedInBits)
+        val up = Formatting.formatSpeed(txPerSec, config.speedInBits)
+        val (value, unit) = Formatting.formatCompactSpeedValue(rxPerSec + txPerSec, config.speedInBits)
+
+        return NotificationCompat.Builder(this, CHANNEL_MONITOR)
+            .setContentTitle("Live Network Speed")
+            .setContentText("↓ $down  •  ↑ $up")
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(
+                if (config.showOnLockScreen) NotificationCompat.VISIBILITY_PUBLIC
+                else NotificationCompat.VISIBILITY_SECRET
+            )
+            .setSmallIcon(IconCompat.createWithBitmap(renderSpeedBitmap(value, unit)))
+            .build()
     }
 
     private fun renderSpeedBitmap(value: String, unit: String): Bitmap {
@@ -252,6 +312,7 @@ class DataMonitorService : Service() {
         const val CHANNEL_ALERTS = "datapulse_alerts"
         const val NOTIF_ID = 1001
         const val ALERT_NOTIF_ID = 1002
+        const val SPEED_NOTIF_ID = 1003
         const val ACTION_STOP = "com.hexaro.datapulse.ACTION_STOP_MONITOR"
 
         fun sync(context: Context, config: NotificationConfig) {

@@ -67,6 +67,9 @@ fun SetupScreen(
     var showExcludeDialog by remember { mutableStateOf(false) }
     var showIconPicker by remember { mutableStateOf(false) }
     var showThresholdDialog by remember { mutableStateOf(false) }
+    var showWidgetIntervalPicker by remember { mutableStateOf(false) }
+    var showNotifIntervalPicker by remember { mutableStateOf(false) }
+    var showResetTimePicker by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -79,14 +82,7 @@ fun SetupScreen(
             ActionRow(
                 title = "Widget refresh interval",
                 subtitle = "${widgetConfig.refreshMinutes} minute(s)",
-                onClick = {
-                    val next = when (widgetConfig.refreshMinutes) {
-                        1 -> 5
-                        5 -> 15
-                        else -> 1
-                    }
-                    onUpdateWidget { it.copy(refreshMinutes = next) }
-                }
+                onClick = { showWidgetIntervalPicker = true }
             )
             SettingSwitchRow(
                 title = "Show info about remaining data",
@@ -110,15 +106,8 @@ fun SetupScreen(
         SectionCard(title = "Notification") {
             ActionRow(
                 title = "Refresh interval for notifications",
-                subtitle = "${notifConfig.refreshSeconds} seconds",
-                onClick = {
-                    val next = when (notifConfig.refreshSeconds) {
-                        30 -> 60
-                        60 -> 300
-                        else -> 30
-                    }
-                    onUpdateNotif { it.copy(refreshSeconds = next) }
-                }
+                subtitle = if (notifConfig.refreshSeconds >= 60) "${notifConfig.refreshSeconds / 60} minute(s)" else "${notifConfig.refreshSeconds} seconds",
+                onClick = { showNotifIntervalPicker = true }
             )
             SettingSwitchRow(
                 title = "Set up notifications",
@@ -188,7 +177,7 @@ fun SetupScreen(
             ActionRow(
                 title = "Reset usage time for data",
                 subtitle = String.format(Locale.US, "%02d:%02d", planConfig.resetHour, planConfig.resetMinute),
-                onClick = { showPlanDialog = true }
+                onClick = { showResetTimePicker = true }
             )
             SettingSwitchRow(
                 title = "Data usage alert",
@@ -289,6 +278,76 @@ fun SetupScreen(
         )
     }
 
+    if (showWidgetIntervalPicker) {
+        val options = listOf(1 to "1 minute", 5 to "5 minutes", 15 to "15 minutes", 30 to "30 minutes")
+        SingleChoiceDialog(
+            title = "Widget Refresh Interval",
+            options = options,
+            selected = widgetConfig.refreshMinutes,
+            onSelect = { mins ->
+                onUpdateWidget { it.copy(refreshMinutes = mins) }
+                showWidgetIntervalPicker = false
+            },
+            onDismiss = { showWidgetIntervalPicker = false }
+        )
+    }
+
+    if (showNotifIntervalPicker) {
+        val options = listOf(10 to "10 seconds", 30 to "30 seconds", 60 to "1 minute", 300 to "5 minutes")
+        SingleChoiceDialog(
+            title = "Notification Refresh Interval",
+            options = options,
+            selected = notifConfig.refreshSeconds,
+            onSelect = { secs ->
+                onUpdateNotif { it.copy(refreshSeconds = secs) }
+                showNotifIntervalPicker = false
+            },
+            onDismiss = { showNotifIntervalPicker = false }
+        )
+    }
+
+    if (showResetTimePicker) {
+        var hourText by remember { mutableStateOf(planConfig.resetHour.toString()) }
+        var minute by remember { mutableIntStateOf(planConfig.resetMinute) }
+        AlertDialog(
+            onDismissRequest = { showResetTimePicker = false },
+            title = { Text("Daily Reset Time") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = hourText,
+                        onValueChange = { hourText = it.filter { c -> c.isDigit() } },
+                        label = { Text("Hour (0–23)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                    Text("Minute", fontSize = 13.sp, color = PulseMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 15, 30, 45).forEach { m ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { minute = m }
+                            ) {
+                                RadioButton(selected = minute == m, onClick = { minute = m })
+                                Text(String.format(Locale.US, "%02d", m))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val h = hourText.toIntOrNull()?.coerceIn(0, 23) ?: 0
+                    onUpdatePlan { it.copy(resetHour = h, resetMinute = minute) }
+                    showResetTimePicker = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetTimePicker = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showExcludeDialog) {
         ExcludeAppsDialog(
             apps = installedApps,
@@ -300,6 +359,40 @@ fun SetupScreen(
             }
         )
     }
+}
+
+@Composable
+private fun <T> SingleChoiceDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (value, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(value) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = value == selected, onClick = { onSelect(value) })
+                        Text(label)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

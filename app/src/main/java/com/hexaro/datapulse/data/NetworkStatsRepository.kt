@@ -210,17 +210,107 @@ class NetworkStatsRepository(private val context: Context) {
             "system:tethering" -> "Tethering & Hotspot" to null
             "android" -> "Android System" to null
             else -> {
+                val systemLabel = when (uid) {
+                    1000 -> "Android System"
+                    1001 -> "Phone & Radio Services"
+                    1010 -> "Wi-Fi System"
+                    1013 -> "Media Server"
+                    1051 -> "DNS resolution daemon (netd)"
+                    1068 -> "Network Stack"
+                    1073 -> "Network Tethering"
+                    else -> null
+                }
+                if (systemLabel != null && packageName.startsWith("uid:")) {
+                    return systemLabel to null
+                }
                 try {
                     val info = packageManager.getApplicationInfo(packageName, 0)
                     val label = packageManager.getApplicationLabel(info).toString()
                     val icon = packageManager.getApplicationIcon(info)
                     label to icon
                 } catch (_: Exception) {
-                    val fallback = if (packageName.startsWith("uid:")) "System ($uid)" else packageName
+                    val fallback = systemLabel ?: if (packageName.startsWith("uid:")) "System ($uid)" else packageName
                     fallback to null
                 }
             }
         }
+    }
+
+    suspend fun loadDeviceMonthlyUsage(months: Int = 6): List<PeriodDeviceUsage> = withContext(Dispatchers.IO) {
+        if (!hasUsageAccess()) return@withContext emptyList()
+        val fullFmt = SimpleDateFormat("MMMM yyyy", Locale.US)
+        val shortFmt = SimpleDateFormat("MMM yy", Locale.US)
+        val now = System.currentTimeMillis()
+        val out = ArrayList<PeriodDeviceUsage>(months)
+
+        for (i in 0 until months) {
+            val startCal = Calendar.getInstance().apply {
+                add(Calendar.MONTH, -i)
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val endCal = (startCal.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
+            val start = startCal.timeInMillis
+            val end = if (i == 0) now else endCal.timeInMillis
+            val mobile = queryDeviceTotals(NetworkCapabilities.TRANSPORT_CELLULAR, start, end)
+            val wifi = queryDeviceTotals(NetworkCapabilities.TRANSPORT_WIFI, start, end)
+            if (mobile.first + mobile.second + wifi.first + wifi.second > 0L || i == 0) {
+                out.add(
+                    PeriodDeviceUsage(
+                        label = fullFmt.format(startCal.time),
+                        shortLabel = shortFmt.format(startCal.time),
+                        mobileRxBytes = mobile.first,
+                        mobileTxBytes = mobile.second,
+                        wifiRxBytes = wifi.first,
+                        wifiTxBytes = wifi.second
+                    )
+                )
+            }
+        }
+        out
+    }
+
+    suspend fun loadDeviceWeeklyUsage(weeks: Int = 6): List<PeriodDeviceUsage> = withContext(Dispatchers.IO) {
+        if (!hasUsageAccess()) return@withContext emptyList()
+        val rangeFmt = SimpleDateFormat("MMM d", Locale.US)
+        val now = System.currentTimeMillis()
+        val out = ArrayList<PeriodDeviceUsage>(weeks)
+
+        for (i in 0 until weeks) {
+            val startCal = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis > now) add(Calendar.WEEK_OF_YEAR, -1)
+                add(Calendar.WEEK_OF_YEAR, -i)
+            }
+            val endCal = (startCal.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, 1) }
+            val start = startCal.timeInMillis
+            val end = if (i == 0) now else endCal.timeInMillis
+            val endLabelCal = (endCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+            val mobile = queryDeviceTotals(NetworkCapabilities.TRANSPORT_CELLULAR, start, end)
+            val wifi = queryDeviceTotals(NetworkCapabilities.TRANSPORT_WIFI, start, end)
+            if (mobile.first + mobile.second + wifi.first + wifi.second > 0L || i == 0) {
+                val label = if (i == 0) "This week" else "${rangeFmt.format(startCal.time)} – ${rangeFmt.format(endLabelCal.time)}"
+                val shortLabel = if (i == 0) "This wk" else rangeFmt.format(startCal.time)
+                out.add(
+                    PeriodDeviceUsage(
+                        label = label,
+                        shortLabel = shortLabel,
+                        mobileRxBytes = mobile.first,
+                        mobileTxBytes = mobile.second,
+                        wifiRxBytes = wifi.first,
+                        wifiTxBytes = wifi.second
+                    )
+                )
+            }
+        }
+        out
     }
 
     private fun computeWeeklyBreakdown(resetHour: Int, resetMinute: Int): List<DailyUsagePoint> {

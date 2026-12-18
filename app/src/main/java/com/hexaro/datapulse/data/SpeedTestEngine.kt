@@ -32,35 +32,55 @@ object SpeedTestEngine {
     ) = withContext(Dispatchers.IO) {
         try {
             onUpdate(SpeedTestState(phase = SpeedTestPhase.PINGING, progress = 0.08f))
-            val ping = measureHttpPing(server.downloadUrl.substringBefore("?"))
+            val pingUrl = server.downloadUrl.substringBefore("?")
+            // Warm up DNS + TLS handshake once before measuring RTT
+            runCatching { measureHttpPing(pingUrl) }
+            val samples = (1..3).map { measureHttpPing(pingUrl) }
+            val ping = samples.minOrNull() ?: samples.first()
+            val jitter = if (samples.size > 1) {
+                samples.zipWithNext { a, b -> kotlin.math.abs(a - b) }.average().toLong()
+            } else {
+                0L
+            }
 
-            onUpdate(SpeedTestState(phase = SpeedTestPhase.DOWNLOADING, pingMs = ping, progress = 0.15f))
+            val dlHistory = ArrayList<Double>()
+            onUpdate(SpeedTestState(phase = SpeedTestPhase.DOWNLOADING, pingMs = ping, jitterMs = jitter, progress = 0.15f))
             val downMbps = measureDownload(server.downloadUrl) { progress, mbps ->
+                dlHistory.add(mbps)
                 onUpdate(
                     SpeedTestState(
                         phase = SpeedTestPhase.DOWNLOADING,
                         pingMs = ping,
+                        jitterMs = jitter,
                         downloadMbps = mbps,
+                        downloadHistory = dlHistory.toList(),
                         progress = 0.15f + progress * 0.45f
                     )
                 )
             }
 
+            val ulHistory = ArrayList<Double>()
             onUpdate(
                 SpeedTestState(
                     phase = SpeedTestPhase.UPLOADING,
                     pingMs = ping,
+                    jitterMs = jitter,
                     downloadMbps = downMbps,
+                    downloadHistory = dlHistory.toList(),
                     progress = 0.62f
                 )
             )
             val upMbps = measureUpload(server.uploadUrl) { progress, mbps ->
+                ulHistory.add(mbps)
                 onUpdate(
                     SpeedTestState(
                         phase = SpeedTestPhase.UPLOADING,
                         pingMs = ping,
+                        jitterMs = jitter,
                         downloadMbps = downMbps,
                         uploadMbps = mbps,
+                        downloadHistory = dlHistory.toList(),
+                        uploadHistory = ulHistory.toList(),
                         progress = 0.62f + progress * 0.35f
                     )
                 )
@@ -70,8 +90,11 @@ object SpeedTestEngine {
                 SpeedTestState(
                     phase = SpeedTestPhase.DONE,
                     pingMs = ping,
+                    jitterMs = jitter,
                     downloadMbps = downMbps,
                     uploadMbps = upMbps,
+                    downloadHistory = dlHistory.toList(),
+                    uploadHistory = ulHistory.toList(),
                     progress = 1f
                 )
             )
