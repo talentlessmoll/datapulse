@@ -79,7 +79,7 @@ jobs:
           CAPTION="${CAPTION}• <b>Build Time:</b> ${BUILD_DATE}"
 
           CAPTION_TEXT=$(printf "$CAPTION")
-          RESP=$(curl -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
+          RESP=$(curl -4 -sS --retry 3 --retry-delay 3 --retry-all-errors -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
             -F "chat_id=${CHAT_ID}" \
             -F "document=@${OUT_APK}" \
             -F "caption=${CAPTION_TEXT}" \
