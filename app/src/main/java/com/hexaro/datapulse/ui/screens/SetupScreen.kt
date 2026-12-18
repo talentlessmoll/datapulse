@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.hexaro.datapulse.data.DataPlanConfig
 import com.hexaro.datapulse.data.NotificationConfig
 import com.hexaro.datapulse.data.NotificationIconStyle
+import com.hexaro.datapulse.data.NotificationLayoutStyle
 import com.hexaro.datapulse.data.PlanPeriod
 import com.hexaro.datapulse.data.WidgetConfig
 import com.hexaro.datapulse.ui.theme.PulseBorder
@@ -66,6 +67,7 @@ fun SetupScreen(
     var showPlanDialog by remember { mutableStateOf(false) }
     var showExcludeDialog by remember { mutableStateOf(false) }
     var showIconPicker by remember { mutableStateOf(false) }
+    var showLayoutPicker by remember { mutableStateOf(false) }
     var showThresholdDialog by remember { mutableStateOf(false) }
     var showWidgetIntervalPicker by remember { mutableStateOf(false) }
     var showNotifIntervalPicker by remember { mutableStateOf(false) }
@@ -155,6 +157,11 @@ fun SetupScreen(
                 title = "Combined notification icon",
                 subtitle = notifConfig.iconStyle.label,
                 onClick = { showIconPicker = true }
+            )
+            ActionRow(
+                title = "Notification layout style",
+                subtitle = "${notifConfig.layoutStyle.label} — ${notifConfig.layoutStyle.description}",
+                onClick = { showLayoutPicker = true }
             )
             SettingSwitchRow(
                 title = "Enable notification on lock screen",
@@ -344,6 +351,45 @@ fun SetupScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showResetTimePicker = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showLayoutPicker) {
+        AlertDialog(
+            onDismissRequest = { showLayoutPicker = false },
+            title = { Text("Notification Layout Style") },
+            text = {
+                Column {
+                    NotificationLayoutStyle.entries.forEach { style ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onUpdateNotif { it.copy(layoutStyle = style) }
+                                    showLayoutPicker = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = notifConfig.layoutStyle == style,
+                                onClick = {
+                                    onUpdateNotif { it.copy(layoutStyle = style) }
+                                    showLayoutPicker = false
+                                }
+                            )
+                            Column {
+                                Text(style.label, fontWeight = FontWeight.Medium)
+                                Text(style.description, fontSize = 12.sp, color = PulseMuted)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showLayoutPicker = false }) { Text("Cancel") }
             }
         )
     }

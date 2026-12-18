@@ -24,6 +24,7 @@ import com.hexaro.datapulse.data.Formatting
 import com.hexaro.datapulse.data.NetworkStatsRepository
 import com.hexaro.datapulse.data.NotificationConfig
 import com.hexaro.datapulse.data.NotificationIconStyle
+import com.hexaro.datapulse.data.NotificationLayoutStyle
 import com.hexaro.datapulse.widget.DataPulseWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +63,8 @@ class DataMonitorService : Service() {
         }
 
         val notifConfig = prefs.getNotificationConfig()
-        startForeground(NOTIF_ID, buildStickyNotification(0L, 0L, 0L, 0L, notifConfig, true))
+        val planConfig = prefs.getPlanConfig()
+        startForeground(NOTIF_ID, buildStickyNotification(0L, 0L, 0L, 0L, 0L, notifConfig, planConfig, notifConfig.liveSpeedEnabled))
         startLoop()
         return START_STICKY
     }
@@ -76,6 +78,7 @@ class DataMonitorService : Service() {
             var lastUsageQueryTime = 0L
             var cachedMobile = 0L
             var cachedWifi = 0L
+            var cachedPlanUsed = 0L
 
             while (isActive) {
                 val notifConfig = prefs.getNotificationConfig()
@@ -101,6 +104,7 @@ class DataMonitorService : Service() {
                     val overview = repo.loadOverview(planConfig)
                     cachedMobile = overview.mobileTotalBytes
                     cachedWifi = overview.wifiTotalBytes
+                    cachedPlanUsed = overview.planUsedBytes
                     lastUsageQueryTime = now
 
                     checkDataWarningAlert(overview.planUsedBytes, planConfig)
@@ -116,9 +120,11 @@ class DataMonitorService : Service() {
                     val notification = buildStickyNotification(
                         mobileBytes = cachedMobile,
                         wifiBytes = cachedWifi,
+                        planUsedBytes = cachedPlanUsed,
                         rxPerSec = rxPerSec,
                         txPerSec = txPerSec,
                         config = notifConfig,
+                        planConfig = planConfig,
                         showSpeed = showSpeed
                     )
                     nm.notify(NOTIF_ID, notification)
@@ -127,9 +133,11 @@ class DataMonitorService : Service() {
                         val dataOnly = buildStickyNotification(
                             mobileBytes = cachedMobile,
                             wifiBytes = cachedWifi,
+                            planUsedBytes = cachedPlanUsed,
                             rxPerSec = 0L,
                             txPerSec = 0L,
                             config = notifConfig.copy(iconStyle = NotificationIconStyle.DATA),
+                            planConfig = planConfig,
                             showSpeed = false
                         )
                         nm.notify(NOTIF_ID, dataOnly)
@@ -177,9 +185,11 @@ class DataMonitorService : Service() {
     private fun buildStickyNotification(
         mobileBytes: Long,
         wifiBytes: Long,
+        planUsedBytes: Long,
         rxPerSec: Long,
         txPerSec: Long,
         config: NotificationConfig,
+        planConfig: com.hexaro.datapulse.data.DataPlanConfig,
         showSpeed: Boolean
     ): Notification {
         val openIntent = PendingIntent.getActivity(
@@ -189,31 +199,45 @@ class DataMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val down = Formatting.formatSpeed(rxPerSec, config.speedInBits)
+        val up = Formatting.formatSpeed(txPerSec, config.speedInBits)
+        val totalToday = Formatting.formatBytes(mobileBytes + wifiBytes)
+        val totalPlanBytes = planConfig.totalMb * 1024L * 1024L
+        val usedPct = if (planConfig.enabled && totalPlanBytes > 0L) {
+            ((planUsedBytes.toDouble() / totalPlanBytes.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        } else 0
+        val remainingText = if (planConfig.enabled && totalPlanBytes > 0L) {
+            Formatting.formatBytes((totalPlanBytes - planUsedBytes).coerceAtLeast(0L))
+        } else null
+
         val parts = mutableListOf<String>()
         if (config.stickyEnabled) {
-            if (config.showMobile || config.alwaysShowTotal) {
-                parts.add("Mobile: ${Formatting.formatBytes(mobileBytes)}")
-            }
-            if (config.showWifi || config.alwaysShowTotal) {
-                parts.add("Wi-Fi: ${Formatting.formatBytes(wifiBytes)}")
-            }
+            if (config.showMobile || config.alwaysShowTotal) parts.add("Mobile: ${Formatting.formatBytes(mobileBytes)}")
+            if (config.showWifi || config.alwaysShowTotal) parts.add("Wi-Fi: ${Formatting.formatBytes(wifiBytes)}")
         }
         if (showSpeed) {
-            val down = Formatting.formatSpeed(rxPerSec, config.speedInBits)
-            val up = Formatting.formatSpeed(txPerSec, config.speedInBits)
             parts.add("↓ $down  ↑ $up")
         }
 
-        val title = when {
-            !config.stickyEnabled && showSpeed -> "Network speed"
-            config.alwaysShowTotal -> "Data today: ${Formatting.formatBytes(mobileBytes + wifiBytes)}"
-            else -> "DataPulse Monitor"
+        val title = when (config.layoutStyle) {
+            NotificationLayoutStyle.MINIMAL -> if (showSpeed) "↓ $down  •  ↑ $up" else "Data: $totalToday"
+            NotificationLayoutStyle.PLAN_BAR -> if (remainingText != null) "$remainingText left ($usedPct% used)" else "Data today: $totalToday"
+            else -> when {
+                !config.stickyEnabled && showSpeed -> "Network speed"
+                config.alwaysShowTotal -> "Data today: $totalToday"
+                else -> "DataPulse Monitor"
+            }
+        }
+
+        val compactText = when (config.layoutStyle) {
+            NotificationLayoutStyle.MINIMAL -> "Today: $totalToday"
+            NotificationLayoutStyle.PLAN_BAR -> if (showSpeed) "Mobile: ${Formatting.formatBytes(mobileBytes)} • ↓ $down ↑ $up" else parts.joinToString(" • ")
+            else -> parts.joinToString(" • ")
         }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_MONITOR)
             .setContentTitle(title)
-            .setContentText(parts.joinToString(" • "))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(parts.joinToString("\n")))
+            .setContentText(compactText)
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -223,9 +247,33 @@ class DataMonitorService : Service() {
                 else NotificationCompat.VISIBILITY_SECRET
             )
 
-        if (config.iconStyle == NotificationIconStyle.SPEED && showSpeed) {
-            val (value, unit) = Formatting.formatCompactSpeedValue(rxPerSec + txPerSec, config.speedInBits)
-            builder.setSmallIcon(IconCompat.createWithBitmap(renderSpeedBitmap(value, unit)))
+        when (config.layoutStyle) {
+            NotificationLayoutStyle.DETAILED -> {
+                val lines = parts.toMutableList()
+                if (remainingText != null) lines.add("Plan remaining: $remainingText ($usedPct%)")
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
+            }
+            NotificationLayoutStyle.PLAN_BAR -> {
+                if (planConfig.enabled && totalPlanBytes > 0L) {
+                    builder.setProgress(100, usedPct, false)
+                }
+            }
+            else -> {}
+        }
+
+        val smallIconBitmap = when (config.iconStyle) {
+            NotificationIconStyle.SPEED -> {
+                if (showSpeed) {
+                    val (value, unit) = Formatting.formatCompactSpeedValue(rxPerSec + txPerSec, config.speedInBits)
+                    renderTwoLineBitmap(value, unit)
+                } else null
+            }
+            NotificationIconStyle.DATA -> renderDataBarsBitmap(mobileBytes, wifiBytes)
+            NotificationIconStyle.PULSE -> renderRingBitmap(if (planConfig.enabled) usedPct else 60)
+        }
+
+        if (smallIconBitmap != null) {
+            builder.setSmallIcon(IconCompat.createWithBitmap(smallIconBitmap))
         } else {
             builder.setSmallIcon(R.drawable.ic_speed_tile)
         }
@@ -259,11 +307,11 @@ class DataMonitorService : Service() {
                 if (config.showOnLockScreen) NotificationCompat.VISIBILITY_PUBLIC
                 else NotificationCompat.VISIBILITY_SECRET
             )
-            .setSmallIcon(IconCompat.createWithBitmap(renderSpeedBitmap(value, unit)))
+            .setSmallIcon(IconCompat.createWithBitmap(renderTwoLineBitmap(value, unit)))
             .build()
     }
 
-    private fun renderSpeedBitmap(value: String, unit: String): Bitmap {
+    private fun renderTwoLineBitmap(top: String, bottom: String): Bitmap {
         val size = 64
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -271,12 +319,42 @@ class DataMonitorService : Service() {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            textSize = if (value.length >= 4) 22f else 26f
+            textSize = if (top.length >= 4) 22f else 26f
         }
-        canvas.drawText(value, size / 2f, 30f, paint)
+        canvas.drawText(top, size / 2f, 30f, paint)
         paint.textSize = 16f
         paint.typeface = Typeface.DEFAULT
-        canvas.drawText(unit, size / 2f, 52f, paint)
+        canvas.drawText(bottom, size / 2f, 52f, paint)
+        return bmp
+    }
+
+    private fun renderDataBarsBitmap(mobileBytes: Long, wifiBytes: Long): Bitmap {
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val max = maxOf(mobileBytes, wifiBytes, 1L).toFloat()
+        val mH = ((mobileBytes / max) * 44f).coerceAtLeast(14f)
+        val wH = ((wifiBytes / max) * 44f).coerceAtLeast(14f)
+        canvas.drawRoundRect(10f, 56f - mH, 28f, 56f, 4f, 4f, paint)
+        canvas.drawRoundRect(36f, 56f - wH, 54f, 56f, 4f, 4f, paint)
+        return bmp
+    }
+
+    private fun renderRingBitmap(percent: Int): Bitmap {
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 7f
+            alpha = 90
+        }
+        canvas.drawOval(10f, 10f, 54f, 54f, paint)
+        paint.alpha = 255
+        val sweep = (percent.coerceIn(5, 100) / 100f) * 360f
+        canvas.drawArc(10f, 10f, 54f, 54f, -90f, sweep, false, paint)
         return bmp
     }
 

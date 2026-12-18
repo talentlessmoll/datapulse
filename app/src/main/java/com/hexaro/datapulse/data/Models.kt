@@ -21,7 +21,15 @@ enum class PlanPeriod(val label: String) {
 enum class NotificationIconStyle(val label: String) {
     SPEED("Speed"),
     DATA("Data Bars"),
-    PULSE("Pulse")
+    PULSE("Ring / Pulse")
+}
+
+@Serializable
+enum class NotificationLayoutStyle(val label: String, val description: String) {
+    COMPACT("Compact", "Single-line usage + speed summary"),
+    DETAILED("Detailed", "Multi-line Mobile, Wi-Fi, speed & plan balance"),
+    MINIMAL("Minimal", "Clean speed & total only"),
+    PLAN_BAR("Plan Progress", "Includes visual data plan progress bar")
 }
 
 @Serializable
@@ -49,6 +57,7 @@ data class NotificationConfig(
     val showOnLockScreen: Boolean = false,
     val refreshSeconds: Int = 60,
     val iconStyle: NotificationIconStyle = NotificationIconStyle.SPEED,
+    val layoutStyle: NotificationLayoutStyle = NotificationLayoutStyle.DETAILED,
     val speedInBits: Boolean = true
 )
 
