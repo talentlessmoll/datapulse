@@ -12,11 +12,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.drawable.Icon
 import android.net.TrafficStats
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.hexaro.datapulse.MainActivity
 import com.hexaro.datapulse.R
 import com.hexaro.datapulse.data.DataPreferences
@@ -104,7 +104,7 @@ class DataMonitorService : Service() {
                     lastUsageQueryTime = now
 
                     checkDataWarningAlert(overview.planUsedBytes, planConfig)
-                    DataPulseWidgetProvider.requestUpdate(this@DataPulseService)
+                    DataPulseWidgetProvider.requestUpdate(this@DataMonitorService)
                 }
 
                 val connected = repo.isNetworkConnected()
@@ -195,7 +195,7 @@ class DataMonitorService : Service() {
 
         if (config.iconStyle == NotificationIconStyle.SPEED && showSpeed) {
             val (value, unit) = Formatting.formatCompactSpeedValue(rxPerSec + txPerSec, config.speedInBits)
-            builder.setSmallIcon(Icon.createWithBitmap(renderSpeedBitmap(value, unit)))
+            builder.setSmallIcon(IconCompat.createWithBitmap(renderSpeedBitmap(value, unit)))
         } else {
             builder.setSmallIcon(R.drawable.ic_speed_tile)
         }
