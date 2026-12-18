@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,6 +17,7 @@ import android.net.TrafficStats
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.hexaro.datapulse.MainActivity
 import com.hexaro.datapulse.R
@@ -26,6 +28,7 @@ import com.hexaro.datapulse.data.NotificationConfig
 import com.hexaro.datapulse.data.NotificationIconStyle
 import com.hexaro.datapulse.data.NotificationLayoutStyle
 import com.hexaro.datapulse.widget.DataPulseWidgetProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,14 +60,26 @@ class DataMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            isRunning = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
 
+        isRunning = true
         val notifConfig = prefs.getNotificationConfig()
         val planConfig = prefs.getPlanConfig()
-        startForeground(NOTIF_ID, buildStickyNotification(0L, 0L, 0L, 0L, 0L, notifConfig, planConfig, notifConfig.liveSpeedEnabled))
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(
+            this,
+            NOTIF_ID,
+            buildStickyNotification(0L, 0L, 0L, 0L, 0L, notifConfig, planConfig, notifConfig.liveSpeedEnabled),
+            fgsType
+        )
         startLoop()
         return START_STICKY
     }
@@ -84,78 +99,86 @@ class DataMonitorService : Service() {
                 val notifConfig = prefs.getNotificationConfig()
                 val planConfig = prefs.getPlanConfig()
                 if (!notifConfig.stickyEnabled && !notifConfig.liveSpeedEnabled) {
+                    isRunning = false
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     break
                 }
 
-                val now = System.currentTimeMillis()
-                val curRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
-                val curTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
-                val elapsedMs = (now - prevTime).coerceAtLeast(1L)
-                val rxPerSec = ((curRx - prevRx).coerceAtLeast(0L) * 1000L) / elapsedMs
-                val txPerSec = ((curTx - prevTx).coerceAtLeast(0L) * 1000L) / elapsedMs
-                prevRx = curRx
-                prevTx = curTx
-                prevTime = now
-
                 val usageIntervalMs = (notifConfig.refreshSeconds.coerceAtLeast(10)) * 1000L
-                if (now - lastUsageQueryTime >= usageIntervalMs) {
-                    val overview = repo.loadOverview(planConfig)
-                    cachedMobile = overview.mobileTotalBytes
-                    cachedWifi = overview.wifiTotalBytes
-                    cachedPlanUsed = overview.planUsedBytes
-                    lastUsageQueryTime = now
+                val delayMs = if (notifConfig.liveSpeedEnabled) 1000L else usageIntervalMs
 
-                    checkDataWarningAlert(overview.planUsedBytes, planConfig)
-                    DataPulseWidgetProvider.requestUpdate(this@DataMonitorService)
-                }
+                try {
+                    val now = System.currentTimeMillis()
+                    val curRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
+                    val curTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
+                    val elapsedMs = (now - prevTime).coerceAtLeast(1L)
+                    val rxPerSec = ((curRx - prevRx).coerceAtLeast(0L) * 1000L) / elapsedMs
+                    val txPerSec = ((curTx - prevTx).coerceAtLeast(0L) * 1000L) / elapsedMs
+                    prevRx = curRx
+                    prevTx = curTx
+                    prevTime = now
 
-                val connected = repo.isNetworkConnected()
-                val showSpeed = notifConfig.liveSpeedEnabled &&
-                    (!notifConfig.autoHideSpeedWhenDisconnected || connected)
+                    if (now - lastUsageQueryTime >= usageIntervalMs) {
+                        val overview = repo.loadOverview(planConfig)
+                        cachedMobile = overview.mobileTotalBytes
+                        cachedWifi = overview.wifiTotalBytes
+                        cachedPlanUsed = overview.planUsedBytes
+                        lastUsageQueryTime = now
 
-                if (notifConfig.combineNotifications) {
-                    nm.cancel(SPEED_NOTIF_ID)
-                    val notification = buildStickyNotification(
-                        mobileBytes = cachedMobile,
-                        wifiBytes = cachedWifi,
-                        planUsedBytes = cachedPlanUsed,
-                        rxPerSec = rxPerSec,
-                        txPerSec = txPerSec,
-                        config = notifConfig,
-                        planConfig = planConfig,
-                        showSpeed = showSpeed
-                    )
-                    nm.notify(NOTIF_ID, notification)
-                } else {
-                    if (notifConfig.stickyEnabled) {
-                        val dataOnly = buildStickyNotification(
+                        checkDataWarningAlert(overview.planUsedBytes, planConfig)
+                        DataPulseWidgetProvider.requestUpdate(this@DataMonitorService)
+                    }
+
+                    val connected = repo.isNetworkConnected()
+                    val showSpeed = notifConfig.liveSpeedEnabled &&
+                        (!notifConfig.autoHideSpeedWhenDisconnected || connected)
+
+                    if (notifConfig.combineNotifications) {
+                        nm.cancel(SPEED_NOTIF_ID)
+                        val notification = buildStickyNotification(
                             mobileBytes = cachedMobile,
                             wifiBytes = cachedWifi,
                             planUsedBytes = cachedPlanUsed,
-                            rxPerSec = 0L,
-                            txPerSec = 0L,
-                            config = notifConfig.copy(iconStyle = NotificationIconStyle.DATA),
+                            rxPerSec = rxPerSec,
+                            txPerSec = txPerSec,
+                            config = notifConfig,
                             planConfig = planConfig,
-                            showSpeed = false
+                            showSpeed = showSpeed
                         )
-                        nm.notify(NOTIF_ID, dataOnly)
-                    }
-                    if (showSpeed) {
-                        val speedOnly = buildSpeedOnlyNotification(rxPerSec, txPerSec, notifConfig)
+                        nm.notify(NOTIF_ID, notification)
+                    } else {
                         if (notifConfig.stickyEnabled) {
-                            nm.notify(SPEED_NOTIF_ID, speedOnly)
+                            val dataOnly = buildStickyNotification(
+                                mobileBytes = cachedMobile,
+                                wifiBytes = cachedWifi,
+                                planUsedBytes = cachedPlanUsed,
+                                rxPerSec = 0L,
+                                txPerSec = 0L,
+                                config = notifConfig.copy(iconStyle = NotificationIconStyle.DATA),
+                                planConfig = planConfig,
+                                showSpeed = false
+                            )
+                            nm.notify(NOTIF_ID, dataOnly)
+                        }
+                        if (showSpeed) {
+                            val speedOnly = buildSpeedOnlyNotification(rxPerSec, txPerSec, notifConfig)
+                            if (notifConfig.stickyEnabled) {
+                                nm.notify(SPEED_NOTIF_ID, speedOnly)
+                            } else {
+                                nm.cancel(SPEED_NOTIF_ID)
+                                nm.notify(NOTIF_ID, speedOnly)
+                            }
                         } else {
                             nm.cancel(SPEED_NOTIF_ID)
-                            nm.notify(NOTIF_ID, speedOnly)
                         }
-                    } else {
-                        nm.cancel(SPEED_NOTIF_ID)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Keep the foreground monitor alive across transient system or stats errors.
                 }
 
-                val delayMs = if (notifConfig.liveSpeedEnabled) 1000L else usageIntervalMs
                 delay(delayMs)
             }
         }
@@ -239,9 +262,11 @@ class DataMonitorService : Service() {
             .setContentTitle(title)
             .setContentText(compactText)
             .setContentIntent(openIntent)
+            .setDeleteIntent(restorePendingIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(
                 if (config.showOnLockScreen) NotificationCompat.VISIBILITY_PUBLIC
                 else NotificationCompat.VISIBILITY_SECRET
@@ -300,9 +325,11 @@ class DataMonitorService : Service() {
             .setContentTitle("Live Network Speed")
             .setContentText("↓ $down  •  ↑ $up")
             .setContentIntent(openIntent)
+            .setDeleteIntent(restorePendingIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(
                 if (config.showOnLockScreen) NotificationCompat.VISIBILITY_PUBLIC
                 else NotificationCompat.VISIBILITY_SECRET
@@ -381,7 +408,43 @@ class DataMonitorService : Service() {
         }
     }
 
+    private fun restorePendingIntent(): PendingIntent {
+        val intent = Intent(this, DataMonitorService::class.java).apply {
+            action = ACTION_RESTORE
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(
+                this,
+                1,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } else {
+            PendingIntent.getService(
+                this,
+                1,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        isRunning = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val config = prefs.getNotificationConfig()
+        if (config.stickyEnabled || config.liveSpeedEnabled) {
+            MonitorWatchdogWorker.schedule(applicationContext)
+        }
+    }
+
     override fun onDestroy() {
+        isRunning = false
         loopJob?.cancel()
         scope.cancel()
         super.onDestroy()
@@ -396,18 +459,31 @@ class DataMonitorService : Service() {
         const val ALERT_NOTIF_ID = 1002
         const val SPEED_NOTIF_ID = 1003
         const val ACTION_STOP = "com.hexaro.datapulse.ACTION_STOP_MONITOR"
+        const val ACTION_RESTORE = "com.hexaro.datapulse.ACTION_RESTORE_MONITOR"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
 
         fun sync(context: Context, config: NotificationConfig) {
             val intent = Intent(context, DataMonitorService::class.java)
             if (config.stickyEnabled || config.liveSpeedEnabled) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
+                MonitorWatchdogWorker.schedule(context)
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        context.startForegroundService(intent)
+                    } else {
+                        context.startService(intent)
+                    }
                 }
             } else {
-                intent.action = ACTION_STOP
-                context.startService(intent)
+                MonitorWatchdogWorker.cancel(context)
+                if (isRunning) {
+                    intent.action = ACTION_STOP
+                    runCatching { context.startService(intent) }
+                } else {
+                    runCatching { context.stopService(intent) }
+                }
             }
         }
     }
