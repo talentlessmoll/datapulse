@@ -319,12 +319,16 @@ class DataMonitorService : Service() {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            textSize = if (top.length >= 4) 36f else 44f
+            textSize = when {
+                top.length >= 4 -> 44f
+                top.length == 3 -> 52f
+                else -> 56f
+            }
         }
-        canvas.drawText(top, size / 2f, 44f, paint)
-        paint.textSize = 24f
-        paint.typeface = Typeface.DEFAULT_BOLD
-        canvas.drawText(bottom, size / 2f, 78f, paint)
+        canvas.drawText(top, size / 2f, 46f, paint)
+        paint.textSize = 34f
+        paint.textScaleX = if (bottom.length >= 4) 0.90f else 1.0f
+        canvas.drawText(bottom, size / 2f, 88f, paint)
         return bmp
     }
 
