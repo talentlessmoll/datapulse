@@ -18,7 +18,7 @@ class FormattingTest {
     @Test
     fun formatSpeed_supportsBitsAndBytes() {
         assertEquals("8.0 kbit/s", Formatting.formatSpeed(1000L, inBits = true))
-        assertEquals("1.0 KB/s", Formatting.formatSpeed(1024L, inBits = false))
+        assertEquals("1.0 KBps", Formatting.formatSpeed(1024L, inBits = false))
     }
 
     @Test
