@@ -265,7 +265,8 @@ class DataMonitorService : Service() {
             .setDeleteIntent(restorePendingIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setSortKey("0")
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(
                 if (config.showOnLockScreen) NotificationCompat.VISIBILITY_PUBLIC
@@ -328,7 +329,8 @@ class DataMonitorService : Service() {
             .setDeleteIntent(restorePendingIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setSortKey("0")
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(
                 if (config.showOnLockScreen) NotificationCompat.VISIBILITY_PUBLIC
@@ -391,12 +393,17 @@ class DataMonitorService : Service() {
 
     private fun ensureChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.deleteNotificationChannel(LEGACY_CHANNEL_MONITOR)
             val monitor = NotificationChannel(
                 CHANNEL_MONITOR,
                 "Live Data & Speed Monitor",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_HIGH
             ).apply {
+                description = "Persistent live speed and data usage monitor"
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
             }
             val alerts = NotificationChannel(
                 CHANNEL_ALERTS,
@@ -453,7 +460,8 @@ class DataMonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        const val CHANNEL_MONITOR = "datapulse_monitor"
+        private const val LEGACY_CHANNEL_MONITOR = "datapulse_monitor"
+        const val CHANNEL_MONITOR = "datapulse_monitor_high"
         const val CHANNEL_ALERTS = "datapulse_alerts"
         const val NOTIF_ID = 1001
         const val ALERT_NOTIF_ID = 1002
