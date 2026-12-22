@@ -51,16 +51,11 @@ jobs:
         if: always()
         run: rm -f release.jks
 
-      - name: Publish Private GitHub Release & Delete Previous
+      - name: Publish GitHub Release & Delete Previous
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event.repository.private }}" != "true" ]; then
-            echo "::error::Repository is not private; refusing to publish private GitHub Release."
-            exit 1
-          fi
-
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
             echo "Error: No release APK found!"
