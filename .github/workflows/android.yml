@@ -22,6 +22,9 @@ jobs:
           distribution: 'temurin'
           cache: 'gradle'
 
+      - name: Record Build Start Time
+        run: echo "BUILD_START_SEC=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Run Unit Tests
         run: |
           chmod +x gradlew
@@ -48,27 +51,58 @@ jobs:
         if: always()
         run: rm -f release.jks
 
-      - name: Publish GitHub Release
+      - name: Publish Private GitHub Release & Delete Previous
         if: success()
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "${{ github.event.repository.private }}" != "true" ]; then
+            echo "::error::Repository is not private; refusing to publish private GitHub Release."
+            exit 1
+          fi
+
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
             echo "Error: No release APK found!"
             exit 1
           fi
 
+          VERSION_NAME="1.0.0"
+          VERSION_CODE="1"
+          BUILD_TYPE="Release (Signed with Hexaro Master Key)"
           SHORT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "${GITHUB_SHA:0:7}")
-          OUT_APK="DataPulse-v1.0.0-release-${SHORT_SHA}.apk"
+          OUT_APK="DataPulse-v${VERSION_NAME}-b${GITHUB_RUN_NUMBER}-release-${SHORT_SHA}.apk"
           cp "$APK_PATH" "./${OUT_APK}"
 
-          TAG="v1.0.0-${SHORT_SHA}"
-          COMMIT_MSG=$(git log -1 --pretty=%s 2>/dev/null || echo "Release build")
-          gh release create "$TAG" "./${OUT_APK}" \
-            --title "DataPulse v1.0.0 (${SHORT_SHA})" \
-            --notes "Signed release APK for commit \`${SHORT_SHA}\`: ${COMMIT_MSG}" \
-            --target "${GITHUB_REF_NAME}"
+          FILE_SIZE=$(du -h "./${OUT_APK}" | cut -f1)
+          RELEASE_TAG="v${VERSION_NAME}-b${GITHUB_RUN_NUMBER}"
+          RELEASE_TITLE="DataPulse v${VERSION_NAME} (Build #${GITHUB_RUN_NUMBER})"
+
+          OLD_TAGS=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+
+          NOTES=$(printf "Built from commit \`%s\` on \`%s\`.\n\n- **Version:** %s (%s)\n- **Type:** %s\n- **Size:** %s\n- **Workflow Run:** %s" \
+            "$SHORT_SHA" "$GITHUB_REF_NAME" "$VERSION_NAME" "$VERSION_CODE" "$BUILD_TYPE" "$FILE_SIZE" \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}")
+
+          gh release create "$RELEASE_TAG" "./${OUT_APK}" \
+            --title "$RELEASE_TITLE" \
+            --notes "$NOTES" \
+            --target "$GITHUB_SHA" \
+            --latest
+
+          RELEASE_URL=$(gh release view "$RELEASE_TAG" --json url --jq '.url')
+          echo "OUT_APK=$OUT_APK" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "RELEASE_URL=$RELEASE_URL" >> "$GITHUB_ENV"
+
+          for TAG in $OLD_TAGS; do
+            if [ -n "$TAG" ] && [ "$TAG" != "$RELEASE_TAG" ]; then
+              echo "Deleting previous release and tag: $TAG"
+              gh release delete "$TAG" --yes --cleanup-tag || echo "::warning::Failed to delete old release $TAG"
+            fi
+          done
 
       - name: Send APK to Telegram
         if: success()
@@ -76,21 +110,24 @@ jobs:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          SHORT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "${GITHUB_SHA:0:7}")
-          OUT_APK="DataPulse-v1.0.0-release-${SHORT_SHA}.apk"
-          if [ ! -f "$OUT_APK" ]; then
+          if [ -z "$OUT_APK" ] || [ ! -f "$OUT_APK" ]; then
             echo "Error: No release APK found!"
             exit 1
           fi
 
+          SHORT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "${GITHUB_SHA:0:7}")
           FILE_SIZE=$(du -h "$OUT_APK" | cut -f1)
           COMMIT_MSG=$(git log -1 --pretty=%B 2>/dev/null | head -n 1 | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' || echo "Build")
           AUTHOR=$(git log -1 --pretty=%an 2>/dev/null | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' || echo "${GITHUB_ACTOR}")
           BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
 
+          BUILD_END_SEC=$(date +%s)
+          ELAPSED=$((BUILD_END_SEC - BUILD_START_SEC))
+          DURATION="$((ELAPSED / 60))m $((ELAPSED % 60))s"
+
           CAPTION="📱 <b>DataPulse APK Build Complete</b>\n\n"
           CAPTION="${CAPTION}• <b>App Name:</b> DataPulse\n"
-          CAPTION="${CAPTION}• <b>Version:</b> 1.0.0 (1)\n"
+          CAPTION="${CAPTION}• <b>Version:</b> ${VERSION_NAME} (${VERSION_CODE})\n"
           CAPTION="${CAPTION}• <b>Build Type:</b> Release (Signed with Hexaro Master Key)\n"
           CAPTION="${CAPTION}• <b>File Size:</b> ${FILE_SIZE}\n"
           CAPTION="${CAPTION}• <b>Branch:</b> <code>${GITHUB_REF_NAME}</code>\n"
@@ -98,12 +135,14 @@ jobs:
           CAPTION="${CAPTION}• <b>Commit:</b> <code>${SHORT_SHA}</code>\n"
           CAPTION="${CAPTION}• <b>Author:</b> ${AUTHOR}\n"
           CAPTION="${CAPTION}• <b>Message:</b> ${COMMIT_MSG}\n"
-          CAPTION="${CAPTION}• <b>Build Time:</b> ${BUILD_DATE}"
+          CAPTION="${CAPTION}• <b>Build Time:</b> ${BUILD_DATE}\n"
+          CAPTION="${CAPTION}• <b>Duration:</b> ${DURATION}\n"
+          CAPTION="${CAPTION}• <b>Release:</b> ${RELEASE_URL}"
 
           CAPTION_TEXT=$(printf "$CAPTION")
           RESP=$(curl -4 -sS --retry 3 --retry-delay 3 --retry-all-errors -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
             -F "chat_id=${CHAT_ID}" \
             -F "document=@${OUT_APK}" \
-            -F "caption=${CAPTION_TEXT}" \
+            --form-string "caption=${CAPTION_TEXT}" \
             -F "parse_mode=HTML")
           echo "$RESP" | grep -q '"ok":true' || { echo "Telegram upload failed: $RESP"; exit 1; }
