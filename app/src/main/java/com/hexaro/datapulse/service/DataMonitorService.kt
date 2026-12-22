@@ -27,6 +27,7 @@ import com.hexaro.datapulse.data.NetworkStatsRepository
 import com.hexaro.datapulse.data.NotificationConfig
 import com.hexaro.datapulse.data.NotificationIconStyle
 import com.hexaro.datapulse.data.NotificationLayoutStyle
+import com.hexaro.datapulse.data.RecentUsageTracker
 import com.hexaro.datapulse.widget.DataPulseWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +119,8 @@ class DataMonitorService : Service() {
                     prevRx = curRx
                     prevTx = curTx
                     prevTime = now
+
+                    RecentUsageTracker.sampleIfNeeded(this@DataMonitorService)
 
                     if (now - lastUsageQueryTime >= usageIntervalMs) {
                         val overview = repo.loadOverview(planConfig)

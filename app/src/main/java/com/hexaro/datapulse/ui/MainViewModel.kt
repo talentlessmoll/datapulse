@@ -11,6 +11,8 @@ import com.hexaro.datapulse.data.NetworkOverview
 import com.hexaro.datapulse.data.NetworkStatsRepository
 import com.hexaro.datapulse.data.NotificationConfig
 import com.hexaro.datapulse.data.PeriodDeviceUsage
+import com.hexaro.datapulse.data.RecentUsageTracker
+import com.hexaro.datapulse.data.RecentWindow
 import com.hexaro.datapulse.data.SpeedTestEngine
 import com.hexaro.datapulse.data.SpeedTestServer
 import com.hexaro.datapulse.data.SpeedTestState
@@ -19,10 +21,14 @@ import com.hexaro.datapulse.data.Timeframe
 import com.hexaro.datapulse.data.WidgetConfig
 import com.hexaro.datapulse.service.DataMonitorService
 import com.hexaro.datapulse.widget.DataPulseWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -45,6 +51,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedTimeframe = MutableStateFlow(Timeframe.TODAY)
     val selectedTimeframe: StateFlow<Timeframe> = _selectedTimeframe.asStateFlow()
+
+    private val _selectedRecentWindow = MutableStateFlow<RecentWindow?>(null)
+    val selectedRecentWindow: StateFlow<RecentWindow?> = _selectedRecentWindow.asStateFlow()
+
+    private val _trackingSinceMs = MutableStateFlow(RecentUsageTracker.getStartedAtMs())
+    val trackingSinceMs: StateFlow<Long> = _trackingSinceMs.asStateFlow()
 
     private val _appUsage = MutableStateFlow<List<AppUsageItem>>(emptyList())
     val appUsage: StateFlow<List<AppUsageItem>> = _appUsage.asStateFlow()
@@ -78,7 +90,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         speedTracker.start(viewModelScope)
+        startRecentSampler()
         refreshAll()
+    }
+
+    private fun startRecentSampler() {
+        viewModelScope.launch {
+            while (isActive) {
+                withContext(Dispatchers.IO) {
+                    RecentUsageTracker.sampleIfNeeded(ctx)
+                }
+                _trackingSinceMs.value = RecentUsageTracker.getStartedAtMs()
+                _selectedRecentWindow.value?.let { rw ->
+                    _appUsage.value = repo.loadRecentAppUsage(rw.minutes, _planConfig.value)
+                }
+                delay(5_000L)
+            }
+        }
     }
 
     fun refreshAll() {
@@ -88,18 +116,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _deviceMonthly.value = repo.loadDeviceMonthlyUsage()
             _deviceWeekly.value = repo.loadDeviceWeeklyUsage()
         }
-        loadAppUsage(_selectedTimeframe.value)
+        val rw = _selectedRecentWindow.value
+        if (rw != null) {
+            loadRecentUsage(rw)
+        } else {
+            loadAppUsage(_selectedTimeframe.value)
+        }
     }
 
     fun selectTimeframe(timeframe: Timeframe) {
+        _selectedRecentWindow.value = null
         _selectedTimeframe.value = timeframe
         loadAppUsage(timeframe)
+    }
+
+    fun selectRecentWindow(window: RecentWindow) {
+        _selectedTimeframe.value = Timeframe.TODAY
+        _selectedRecentWindow.value = window
+        loadRecentUsage(window)
     }
 
     private fun loadAppUsage(timeframe: Timeframe) {
         viewModelScope.launch {
             _isLoadingUsage.value = true
             _appUsage.value = repo.loadAppUsage(timeframe, _planConfig.value)
+            _isLoadingUsage.value = false
+        }
+    }
+
+    private fun loadRecentUsage(window: RecentWindow) {
+        viewModelScope.launch {
+            _isLoadingUsage.value = true
+            _appUsage.value = repo.loadRecentAppUsage(window.minutes, _planConfig.value)
+            _trackingSinceMs.value = RecentUsageTracker.getStartedAtMs()
             _isLoadingUsage.value = false
         }
     }

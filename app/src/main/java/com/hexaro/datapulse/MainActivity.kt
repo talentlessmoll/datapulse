@@ -74,6 +74,8 @@ class MainActivity : ComponentActivity() {
                 val deviceMonthly by vm.deviceMonthly.collectAsStateWithLifecycle()
                 val deviceWeekly by vm.deviceWeekly.collectAsStateWithLifecycle()
                 val timeframe by vm.selectedTimeframe.collectAsStateWithLifecycle()
+                val recentWindow by vm.selectedRecentWindow.collectAsStateWithLifecycle()
+                val trackingSinceMs by vm.trackingSinceMs.collectAsStateWithLifecycle()
                 val appUsage by vm.appUsage.collectAsStateWithLifecycle()
                 val isLoadingUsage by vm.isLoadingUsage.collectAsStateWithLifecycle()
                 val planConfig by vm.planConfig.collectAsStateWithLifecycle()
@@ -139,7 +141,10 @@ class MainActivity : ComponentActivity() {
                             )
                             1 -> AppUsageScreen(
                                 selectedTimeframe = timeframe,
+                                selectedRecentWindow = recentWindow,
+                                trackingSinceMs = trackingSinceMs,
                                 onSelectTimeframe = { vm.selectTimeframe(it) },
+                                onSelectRecentWindow = { vm.selectRecentWindow(it) },
                                 items = appUsage,
                                 isLoading = isLoadingUsage
                             )

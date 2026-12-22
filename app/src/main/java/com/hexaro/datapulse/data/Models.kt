@@ -11,6 +11,14 @@ enum class Timeframe(val label: String) {
     ALL_TIME("All time")
 }
 
+enum class RecentWindow(val minutes: Int, val label: String, val shortLabel: String) {
+    ONE_MIN(1, "Last 1 min", "1m"),
+    TWO_MIN(2, "Last 2 min", "2m"),
+    THREE_MIN(3, "Last 3 min", "3m"),
+    FIVE_MIN(5, "Last 5 min", "5m"),
+    TEN_MIN(10, "Last 10 min", "10m")
+}
+
 @Serializable
 enum class PlanPeriod(val label: String) {
     DAILY("Daily"),

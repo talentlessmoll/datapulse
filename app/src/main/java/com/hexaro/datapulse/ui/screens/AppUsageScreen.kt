@@ -6,8 +6,10 @@ import android.graphics.drawable.Drawable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,10 +33,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
@@ -50,16 +56,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hexaro.datapulse.data.AppUsageItem
 import com.hexaro.datapulse.data.Formatting
+import com.hexaro.datapulse.data.RecentWindow
 import com.hexaro.datapulse.data.Timeframe
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.hexaro.datapulse.ui.theme.PulseBlue
 import com.hexaro.datapulse.ui.theme.PulseBorder
 import com.hexaro.datapulse.ui.theme.PulseCard
@@ -67,14 +79,19 @@ import com.hexaro.datapulse.ui.theme.PulseGreen
 import com.hexaro.datapulse.ui.theme.PulseMuted
 import com.hexaro.datapulse.ui.theme.PulseText
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun AppUsageScreen(
     selectedTimeframe: Timeframe,
+    selectedRecentWindow: RecentWindow?,
+    trackingSinceMs: Long,
     onSelectTimeframe: (Timeframe) -> Unit,
+    onSelectRecentWindow: (RecentWindow) -> Unit,
     items: List<AppUsageItem>,
     isLoading: Boolean
 ) {
+    var recentMenuExpanded by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     var filtersVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var filterMobile by remember { mutableStateOf(true) }
@@ -151,12 +168,86 @@ fun AppUsageScreen(
             edgePadding = 12.dp
         ) {
             Timeframe.entries.forEach { tf ->
-                Tab(
-                    selected = tf == selectedTimeframe,
-                    onClick = { onSelectTimeframe(tf) },
-                    text = { Text(tf.label, maxLines = 1) }
-                )
+                if (tf == Timeframe.TODAY) {
+                    val isSelected = tf == selectedTimeframe
+                    val label = if (selectedRecentWindow != null) {
+                        "Today · ${selectedRecentWindow.shortLabel}"
+                    } else {
+                        tf.label
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .combinedClickable(
+                                onClick = { onSelectTimeframe(tf) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    recentMenuExpanded = true
+                                }
+                            )
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        DropdownMenu(
+                            expanded = recentMenuExpanded,
+                            onDismissRequest = { recentMenuExpanded = false }
+                        ) {
+                            RecentWindow.entries.forEach { window ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            window.label,
+                                            fontWeight = if (selectedRecentWindow == window) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        recentMenuExpanded = false
+                                        onSelectRecentWindow(window)
+                                    }
+                                )
+                            }
+                            if (selectedRecentWindow != null) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Today (Full day)") },
+                                    onClick = {
+                                        recentMenuExpanded = false
+                                        onSelectTimeframe(Timeframe.TODAY)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Tab(
+                        selected = tf == selectedTimeframe,
+                        onClick = { onSelectTimeframe(tf) },
+                        text = { Text(tf.label, maxLines = 1) }
+                    )
+                }
             }
+        }
+
+        if (selectedRecentWindow != null) {
+            val sinceText = remember(trackingSinceMs) {
+                if (trackingSinceMs > 0L) {
+                    " • tracking since ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(trackingSinceMs))}"
+                } else {
+                    ""
+                }
+            }
+            Text(
+                text = "Live window: ${selectedRecentWindow.label}$sinceText",
+                color = PulseMuted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
         }
 
         AnimatedVisibility(

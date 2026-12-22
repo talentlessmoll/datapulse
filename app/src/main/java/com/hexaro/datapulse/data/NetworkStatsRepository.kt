@@ -124,6 +124,41 @@ class NetworkStatsRepository(private val context: Context) {
             .sortedByDescending { it.totalBytes }
     }
 
+    suspend fun loadRecentAppUsage(
+        windowMinutes: Int,
+        planConfig: DataPlanConfig
+    ): List<AppUsageItem> = withContext(Dispatchers.IO) {
+        RecentUsageTracker.sampleIfNeeded(context)
+        val raw = RecentUsageTracker.queryWindow(windowMinutes)
+        val merged = HashMap<String, MutableAppAcc>()
+        for (entry in raw) {
+            val pkg = resolveUidKey(entry.uid)
+            if (pkg in planConfig.excludedPackages) continue
+            val acc = merged.getOrPut(pkg) { MutableAppAcc(entry.uid, pkg) }
+            acc.mobileRx += entry.mobileRxBytes
+            acc.mobileTx += entry.mobileTxBytes
+            acc.wifiRx += entry.wifiRxBytes
+            acc.wifiTx += entry.wifiTxBytes
+        }
+        merged.values
+            .map { acc ->
+                val (label, icon) = resolveAppInfo(acc.uid, acc.packageName)
+                AppUsageItem(
+                    uid = acc.uid,
+                    packageName = acc.packageName,
+                    appName = label,
+                    icon = icon,
+                    mobileRxBytes = acc.mobileRx,
+                    mobileTxBytes = acc.mobileTx,
+                    wifiRxBytes = acc.wifiRx,
+                    wifiTxBytes = acc.wifiTx,
+                    roamingBytes = 0L
+                )
+            }
+            .filter { it.totalBytes > 0L }
+            .sortedByDescending { it.totalBytes }
+    }
+
     suspend fun listInstalledPackages(): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         apps.map { info ->
